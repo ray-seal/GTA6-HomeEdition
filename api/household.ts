@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { randomBytes } from "node:crypto";
-import { assertMember, fail, methodNotAllowed, requireUser, sql } from "./_lib";
+import { assertMember, fail, methodNotAllowed, requireUser, sql } from "./_lib.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
