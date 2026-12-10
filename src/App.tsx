@@ -64,7 +64,12 @@ export default function App() {
   const [panelOpen, setPanelOpen] = useState(true);
   const [filter, setFilter] = useState<"all"|"mine"|"open">("all");
   const [loadingData, setLoadingData] = useState(false);
-  const [showMissionForm, setShowMissionForm] = useState(false);\n  const [profileOpen, setProfileOpen] = useState(false);\n  const [showStats, setShowStats] = useState(false);\n  const [profileName, setProfileName] = useState("");\n  const [profileImage, setProfileImage] = useState<string | null>(null);\n  const [profileStats, setProfileStats] = useState({ missions_completed: 0, xp_earned: 0, missions_created: 0 });
+  const [showMissionForm, setShowMissionForm] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [showStats, setShowStats] = useState(false);
+  const [profileName, setProfileName] = useState("");
+  const [profileImage, setProfileImage] = useState<string | null>(null);
+  const [profileStats, setProfileStats] = useState({ missions_completed: 0, xp_earned: 0, missions_created: 0 });
 
   function notify(message: string) { setToast(message); window.setTimeout(() => setToast(""), 2800); }
   async function loadHousehold() {
@@ -101,6 +106,16 @@ export default function App() {
       else setAuthError("Account created. Please sign in to continue.");
     } catch (e) { setAuthError(e instanceof Error ? e.message : "Authentication failed."); }
     finally { setBusy(false); }
+  }
+  async function openProfile() {
+    setProfileOpen(true);
+    setShowStats(false);
+    try {
+      const data = await apiFetch<{ profile: { display_name: string; profile_image: string | null }; stats: { missions_completed: number; xp_earned: number; missions_created: number } }>("/api/profile");
+      setProfileName(data.profile.display_name);
+      setProfileImage(data.profile.profile_image);
+      setProfileStats(data.stats);
+    } catch (e) { notify(e instanceof Error ? e.message : "Could not load profile."); }
   }
   async function signOut() { await authClient.signOut(); setSessionUser(null); setHousehold(null); setMissions([]); }
   async function createHousehold() {
@@ -148,7 +163,7 @@ export default function App() {
   if (!sessionUser) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark">VC</div><div className="eyebrow">VICE CITY // HOUSEHOLD NETWORK</div><h1>{authMode === "signin" ? "WELCOME BACK, PLAYER" : "JOIN THE CREW"}</h1><p>One household. One mission board. Zero boring chore charts.</p><form onSubmit={submitAuth}>{authMode === "signup" && <label>PLAYER NAME<input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="Your in-game name" maxLength={50}/></label>}<label>EMAIL<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="you@example.com"/></label><label>PASSWORD<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={8} placeholder="At least 8 characters"/></label>{authError && <div className="error-message">{authError}</div>}<button className="primary full" disabled={busy}>{busy?<LoaderCircle className="spin"/>:null}{authMode==="signin"?"SIGN IN":"CREATE ACCOUNT"}</button></form><button className="text-button" onClick={()=>{setAuthMode(authMode==="signin"?"signup":"signin");setAuthError("");}}>{authMode==="signin"?"New to the crew? Create an account":"Already have an account? Sign in"}</button></div></div>;
   if (!household) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark">VC</div><div className="eyebrow">PLAYER CONNECTED</div><h1>BUILD YOUR CREW</h1><p>Create your household HQ or join an existing crew with an invite code.</p><label>HOUSEHOLD NAME<input value={householdName} onChange={e=>setHouseholdName(e.target.value)}/></label><button className="primary full" disabled={busy} onClick={createHousehold}><Plus size={16}/> CREATE HOUSEHOLD</button><div className="or-line"><span>OR JOIN A CREW</span></div><form onSubmit={joinHousehold}><label>INVITE CODE<input value={crewCode} onChange={e=>setCrewCode(e.target.value.toUpperCase())} required placeholder="8-CHARACTER CODE" maxLength={8}/></label><button className="secondary full" disabled={busy}><UserPlus size={16}/> JOIN HOUSEHOLD</button></form><button className="text-button" onClick={signOut}>Sign out</button></div></div>;
   return <div className="app-shell">
-    <header className="topbar"><div className="brand"><div className="brand-mark">VC</div><div><b>VICE CITY LIFE</b><small>HOME EDITION // GLOBAL MISSIONS</small></div></div><div className="top-status"><span className="online-dot"/> {household.name.toUpperCase()} <span className="divider-v"/> <span className="wanted">{Array.from({length:5},(_,i)=><span key={i} className={i<wanted?"star on":"star"}>★</span>)}</span></div><button className="avatar" onClick={()=>{setProfileOpen(true);setShowStats(false);apiFetch<{profile:{display_name:string;profile_image:string|null};stats:{missions_completed:number;xp_earned:number;missions_created:number}}}>("/api/profile").then(d=>{setProfileName(d.profile.display_name);setProfileImage(d.profile.profile_image);setProfileStats(d.stats);}).catch(e=>notify(e.message));}} title="Player profile">{members.find(m=>m.id===sessionUser.id)?.profile_image?<img src={members.find(m=>m.id===sessionUser.id)?.profile_image || ""} alt="Profile"/>:<UserRound size={18}/>}</button></header>
+    <header className="topbar"><div className="brand"><div className="brand-mark">VC</div><div><b>VICE CITY LIFE</b><small>HOME EDITION // GLOBAL MISSIONS</small></div></div><div className="top-status"><span className="online-dot"/> {household.name.toUpperCase()} <span className="divider-v"/> <span className="wanted">{Array.from({length:5},(_,i)=><span key={i} className={i<wanted?"star on":"star"}>★</span>)}</span></div><button className="avatar" onClick={openProfile} title="Player profile">{members.find(m=>m.id===sessionUser.id)?.profile_image?<img src={members.find(m=>m.id===sessionUser.id)?.profile_image || ""} alt="Profile"/>:<UserRound size={18}/>}</button></header>
     <nav className="nav"><button className={screen==="map"?"active":""} onClick={()=>setScreen("map")}><MapPinned size={16}/> WORLD MAP</button><button className={screen==="missions"?"active":""} onClick={()=>setScreen("missions")}><ClipboardList size={16}/> MISSIONS <span className="nav-count">{missions.filter(m=>m.status!=="completed").length}</span></button><button className={screen==="crew"?"active":""} onClick={()=>setScreen("crew")}><Users size={16}/> CREW ({members.length})</button></nav>
     <main className="main-content">
       {screen==="map" && <><div className="map-heading"><div><div className="eyebrow">OPEN WORLD // LIVE MISSION NETWORK</div><h1>THE WORLD IS YOURS</h1><p>Drop a pin anywhere. Give the crew a mission.</p></div><div className="map-actions"><button className={dropMode?"primary":"secondary"} onClick={()=>{setDropMode(!dropMode);setPickedPin(null);}}><MapPin size={16}/>{dropMode?"CANCEL PIN DROP":"DROP MISSION PIN"}</button><button className="secondary" onClick={()=>setPanelOpen(!panelOpen)}><ClipboardList size={16}/>{panelOpen?"HIDE":"SHOW"} MISSIONS</button></div></div>
