@@ -1,45 +1,145 @@
-import { useMemo, useState } from "react";
-import { Map, House, Users, ClipboardList, Settings, Plus, Car, TreePine, Fence, Sofa, DoorOpen, Check, Star, MapPin, ChevronLeft, Pencil, Trash2, Heart, Clock3 } from "lucide-react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { MapContainer, TileLayer, Marker, useMapEvents, ZoomControl, useMap } from "react-leaflet";
+import L from "leaflet";
+import { authClient, apiFetch } from "./auth";
+import { MapPinned, Users, ClipboardList, Plus, LogOut, Crosshair, MapPin, Check, Clock3, Star, Copy, Send, X, LoaderCircle, UserPlus, Navigation } from "lucide-react";
 
-type MapObject = { id:number; type:string; x:number; y:number; label:string };
-const initialObjects: MapObject[] = [
- {id:1,type:"house",x:8,y:5,label:"SAFEHOUSE"},{id:2,type:"garden",x:7,y:11,label:"GARDEN"},
- {id:3,type:"driveway",x:15,y:11,label:"DRIVEWAY"},{id:4,type:"car",x:17,y:12,label:"FAMILY MOTOR"},
- {id:5,type:"tree",x:4,y:4,label:"PALM"},{id:6,type:"tree",x:21,y:5,label:"PALM"},{id:7,type:"garage",x:17,y:8,label:"GARAGE"}
-];
-const palette = [{type:"house",label:"House",icon:House},{type:"garden",label:"Garden",icon:TreePine},{type:"car",label:"Vehicle",icon:Car},{type:"tree",label:"Palm tree",icon:TreePine},{type:"garage",label:"Garage",icon:Car},{type:"path",label:"Path",icon:MapPin},{type:"fence",label:"Fence",icon:Fence},{type:"room",label:"Room",icon:DoorOpen}];
-const starterMissions = [
- {id:1,title:"OPERATION SCHOOL RUN",detail:"Get the crew to school on time.",xp:750,kind:"STORY",done:false,assigned:"Everyone"},
- {id:2,title:"HOMEWORK HUSTLE",detail:"Complete today's homework before free time.",xp:350,kind:"DAILY",done:false,assigned:"Player 2"},
- {id:3,title:"DISHWASHER HEIST",detail:"Clear the kitchen and load the dishwasher.",xp:200,kind:"SIDE QUEST",done:true,assigned:"Anyone"}
-];
-export default function App(){
- const [screen,setScreen]=useState<"city"|"property"|"missions"|"crew">("city");
- const [edit,setEdit]=useState(false); const [objects,setObjects]=useState(initialObjects);
- const [selected,setSelected]=useState<number|null>(null); const [adding,setAdding]=useState("house");
- const [missions,setMissions]=useState(starterMissions); const [toast,setToast]=useState("");
- const [members]=useState(["Sharkbait","Mrs Sharkbait","Player 3","Player 4"]);
- const xp=missions.filter(m=>m.done).reduce((s,m)=>s+m.xp,0);
- const wanted=missions.filter(m=>!m.done).length>2?2:missions.some(m=>!m.done)?1:0;
- const selectedObject=objects.find(o=>o.id===selected);
- function notify(s:string){setToast(s);setTimeout(()=>setToast(""),2400)}
- function addObject(){const id=Math.max(0,...objects.map(o=>o.id))+1;setObjects([...objects,{id,type:adding,x:11,y:8,label:adding.toUpperCase()}]);setSelected(id);notify("OBJECT DEPLOYED");}
- function moveObject(id:number,dx:number,dy:number){setObjects(objects.map(o=>o.id===id?{...o,x:Math.max(0,Math.min(23,o.x+dx)),y:Math.max(0,Math.min(17,o.y+dy))}:o))}
- function complete(id:number){setMissions(missions.map(m=>m.id===id?{...m,done:!m.done}:m));notify("MISSION STATUS UPDATED");}
- const grid=useMemo(()=>Array.from({length:24*18},(_,i)=>i),[]);
- return <div className="app-shell">
-  <header className="topbar"><div className="brand"><div className="brand-mark">VC</div><div><b>VICE CITY LIFE</b><small>HOME EDITION // BUILD 0.1</small></div></div><div className="top-status"><span className="online-dot"/> SAFEHOUSE ONLINE <span className="divider-v"/> <span className="wanted">{Array.from({length:5},(_,i)=><span key={i} className={i<wanted?"star on":"star"}>★</span>)}</span></div><button className="avatar" onClick={()=>setScreen("crew")}>SB</button></header>
-  <nav className="nav"><button className={screen==="city"?"active":""} onClick={()=>setScreen("city")}><Map size={16}/> CITY</button><button className={screen==="property"?"active":""} onClick={()=>setScreen("property")}><House size={16}/> SAFEHOUSE</button><button className={screen==="missions"?"active":""} onClick={()=>setScreen("missions")}><ClipboardList size={16}/> MISSIONS</button><button className={screen==="crew"?"active":""} onClick={()=>setScreen("crew")}><Users size={16}/> CREW</button></nav>
-  <main>
-   {screen==="city"&&<><section className="page-heading"><div><div className="eyebrow">VICE CITY // SAN SHARKBAIT</div><h1>THE NEIGHBOURHOOD</h1><p>Welcome back, player. Your domestic empire awaits.</p></div><button className="primary" onClick={()=>setScreen("property")}><House size={16}/> ENTER SAFEHOUSE</button></section>
-   <section className="city-map"><div className="map-label label-north">PALM HEIGHTS</div><div className="city-road road-a"/><div className="city-road road-b"/><div className="city-road road-c"/><div className="water water-a"/><div className="block block-a"/><div className="block block-b"/><div className="block block-c"/><div className="block block-d"/><div className="block block-e"/><div className="park park-a">SUNSET PARK</div><div className="city-pin home-pin" onClick={()=>setScreen("property")}><House size={20}/><b>SAFEHOUSE</b><small>TAP TO ZOOM</small></div><div className="city-pin school-pin"><MapPin size={18}/><b>VICE HIGH</b></div><div className="city-pin shop-pin"><MapPin size={18}/><b>24/7 STORE</b></div><div className="map-coords">GRID 08 / 14 · SAN SHARKBAIT</div><div className="map-legend"><span><i className="dot pink"/> YOUR PROPERTY</span><span><i className="dot cyan"/> DESTINATIONS</span></div></section>
-   <section className="stats-row"><Stat label="HOUSEHOLD XP" value={xp.toLocaleString()} icon={<Star/>}/><Stat label="ACTIVE MISSIONS" value={String(missions.filter(m=>!m.done).length)} icon={<ClipboardList/>}/><Stat label="CREW MEMBERS" value={String(members.length)} icon={<Users/>}/><Stat label="WANTED LEVEL" value={wanted+"/5"} icon={<span className="stat-star">★</span>}/></section></>}
-   {screen==="property"&&<><section className="page-heading"><div><div className="eyebrow">PROPERTY VIEW // GRID 08-14</div><h1><button className="back" onClick={()=>setScreen("city")}><ChevronLeft/></button> THE SAFEHOUSE</h1><p>Customise your home turf. Place, move and build.</p></div><button className={edit?"primary":"secondary"} onClick={()=>setEdit(!edit)}><Pencil size={16}/>{edit?"FINISH BUILD":"BUILD MODE"}</button></section>
-   <div className="property-layout"><section className="property-panel"><div className="panel-title"><span>PROPERTY OVERVIEW</span><span className="pixel-tag">24 × 18 GRID</span></div><div className={"property-grid "+(edit?"editing":"")} style={{gridTemplateColumns:"repeat(24,minmax(0,1fr))"}}>{grid.map(i=>{const x=i%24,y=Math.floor(i/24);const obj=objects.find(o=>o.x===x&&o.y===y);return <button key={i} className={"tile "+(obj?"tile-"+obj.type:"")} onClick={()=>obj?setSelected(obj.id):edit?addObject():null} title={obj?.label||"Grass"}>{obj&&<span>{obj.type==="house"?"⌂":obj.type==="car"?"🚙":obj.type==="tree"?"♣":obj.type==="garage"?"▤":obj.type==="garden"?"✿":obj.type==="room"?"▣":obj.type==="fence"?"╫":"·"}</span>}</button>})}</div><div className="map-footer"><span><i className="dot green"/> GRASS</span><span><i className="dot pink"/> BUILDING</span><span><i className="dot yellow"/> VEHICLE</span><span><i className="dot cyan"/> GARDEN</span></div></section>
-   <aside className="side-panel"><div className="panel-title">BUILD TOOLS</div>{edit?<><label className="field-label">OBJECT CATALOGUE</label><div className="palette">{palette.map(p=><button className={adding===p.type?"palette-item chosen":"palette-item"} onClick={()=>setAdding(p.type)}><p.icon size={16}/><span>{p.label}</span></button>)}</div><button className="primary full" onClick={addObject}><Plus size={16}/> PLACE OBJECT</button>{selectedObject&&<div className="object-inspector"><b>SELECTED: {selectedObject.label}</b><div className="move-grid"><button onClick={()=>moveObject(selectedObject.id,0,-1)}>↑</button><button onClick={()=>moveObject(selectedObject.id,-1,0)}>←</button><button onClick={()=>moveObject(selectedObject.id,1,0)}>→</button><button onClick={()=>moveObject(selectedObject.id,0,1)}>↓</button></div><button className="danger full" onClick={()=>{setObjects(objects.filter(o=>o.id!==selectedObject.id));setSelected(null)}}><Trash2 size={14}/> REMOVE OBJECT</button></div>}</>:<><div className="info-card"><b>YOUR PROPERTY</b><p>Build mode lets you customise the garden, driveway, garage and house layout.</p><button className="secondary full" onClick={()=>setEdit(true)}>OPEN BUILD MODE</button></div><div className="info-card"><b>PROPERTY VALUE</b><strong>$250,000</strong><small>VIRTUAL ECONOMY ONLY</small></div></>}</aside></div></>}
-   {screen==="missions"&&<><section className="page-heading"><div><div className="eyebrow">TASK FORCE // HOUSEHOLD OBJECTIVES</div><h1>MISSION BOARD</h1><p>Everyday responsibilities. Unusually dramatic presentation.</p></div><button className="primary" onClick={()=>notify("MISSION CREATOR COMING SOON")}><Plus size={16}/> NEW MISSION</button></section><div className="mission-list">{missions.map(m=><article className={"mission-card "+(m.done?"complete":"")}><div className="mission-icon">{m.done?<Check/>:<MapPin/>}</div><div className="mission-copy"><div className="eyebrow">{m.kind} // ASSIGNED: {m.assigned}</div><h3>{m.title}</h3><p>{m.detail}</p></div><div className="mission-reward"><b>+{m.xp} XP</b><small>{m.done?"MISSION PASSED":"AVAILABLE"}</small></div><button className={m.done?"secondary":"complete-button"} onClick={()=>complete(m.id)}>{m.done?"UNDO":"COMPLETE"}</button></article>)}</div></>}
-   {screen==="crew"&&<><section className="page-heading"><div><div className="eyebrow">MULTIPLAYER // HOUSEHOLD ROSTER</div><h1>THE CREW</h1><p>Your household. Your team. Your questionable objectives.</p></div><button className="primary" onClick={()=>notify("INVITE CODES COMING SOON")}><Plus size={16}/> ADD PLAYER</button></section><div className="crew-grid">{members.map((m,i)=><article className="crew-card"><div className={"pixel-avatar avatar-"+i}><span>{m.split(" ").map(x=>x[0]).join("").slice(0,2)}</span></div><b>{m}</b><small>{i===0?"CREW BOSS":"HOUSEHOLD MEMBER"}</small><div className="crew-xp">{i===0?xp:Math.max(0,xp-(i*80))} XP</div></article>)}</div><div className="info-card invite"><b>ADD TO YOUR HOUSEHOLD</b><p>Invite your family using a household invite code. Neon Auth integration will power real accounts and secure membership.</p></div></>}
-  </main><footer><span>VICE CITY LIFE © 2026</span><span>ALL YOUR BASE ARE BELONG TO THE HOUSEHOLD</span><span>BUILD 0.1.0</span></footer>{toast&&<div className="toast">{toast}</div>}
- </div>
+type User = { id: string; name: string; email?: string };
+type Member = { id: string; name: string; role: string };
+type Household = { id: string; name: string; role?: string };
+type Mission = { id: string; title: string; description: string; mission_type: string; assigned_to: string | null; location_name: string; latitude: number | null; longitude: number | null; reward_xp: number; status: string; due_at: string | null; created_at: string };
+type Pin = { lat: number; lng: number };
+const pinIcon = (done = false) => L.divIcon({ className: "mission-marker-wrap", html: `<div class="mission-marker ${done ? "done" : ""}"><span>★</span></div>`, iconSize: [32, 40], iconAnchor: [16, 38] });
+
+function MapClick({ enabled, onPick }: { enabled: boolean; onPick: (pin: Pin) => void }) {
+  useMapEvents({ click(e) { if (enabled) onPick({ lat: e.latlng.lat, lng: e.latlng.lng }); } });
+  return null;
 }
-function Stat({label,value,icon}:{label:string,value:string,icon:React.ReactNode}){return <div className="stat-card"><div className="stat-icon">{icon}</div><div><small>{label}</small><b>{value}</b></div></div>}
+function LocateButton() {
+  const map = useMap();
+  return <button className="map-control locate-control" title="Find my location" onClick={() => map.locate({ setView: true, maxZoom: 15 })}><Crosshair size={17}/></button>;
+}
+export default function App() {
+  const [sessionUser, setSessionUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authMode, setAuthMode] = useState<"signin"|"signup">("signin");
+  const [authError, setAuthError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [household, setHousehold] = useState<Household | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [crewCode, setCrewCode] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
+  const [householdName, setHouseholdName] = useState("The Sharkbait Crew");
+  const [missions, setMissions] = useState<Mission[]>([]);
+  const [screen, setScreen] = useState<"map"|"missions"|"crew">("map");
+  const [dropMode, setDropMode] = useState(false);
+  const [pickedPin, setPickedPin] = useState<Pin | null>(null);
+  const [missionTitle, setMissionTitle] = useState("");
+  const [missionDescription, setMissionDescription] = useState("");
+  const [assignedTo, setAssignedTo] = useState("everyone");
+  const [rewardXp, setRewardXp] = useState("250");
+  const [dueAt, setDueAt] = useState("");
+  const [toast, setToast] = useState("");
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [filter, setFilter] = useState<"all"|"mine"|"open">("all");
+  const [loadingData, setLoadingData] = useState(false);
+  const [showMissionForm, setShowMissionForm] = useState(false);
+
+  function notify(message: string) { setToast(message); window.setTimeout(() => setToast(""), 2800); }
+  async function loadHousehold() {
+    const data = await apiFetch<{ household: Household | null; members: Member[] }>("/api/household");
+    setHousehold(data.household); setMembers(data.members || []);
+    if (data.household) {
+      const m = await apiFetch<{ missions: Mission[] }>(`/api/missions?householdId=${data.household.id}`);
+      setMissions(m.missions || []);
+    }
+  }
+  useEffect(() => {
+    authClient.getSession().then(({ data }) => {
+      const u = data?.user;
+      if (u) { setSessionUser({ id: u.id, name: u.name || u.email || "Player", email: u.email }); }
+      setAuthLoading(false);
+    }).catch(() => setAuthLoading(false));
+  }, []);
+  useEffect(() => {
+    if (!sessionUser) { setHousehold(null); return; }
+    setLoadingData(true); loadHousehold().catch(e => notify(e.message)).finally(() => setLoadingData(false));
+  }, [sessionUser?.id]);
+  async function submitAuth(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setAuthError("");
+    try {
+      if (authMode === "signup") {
+        const result = await authClient.signUp.email({ email, password, name: displayName || email.split("@")[0] });
+        if (result.error) throw new Error(result.error.message || "Could not create account.");
+      } else {
+        const result = await authClient.signIn.email({ email, password });
+        if (result.error) throw new Error(result.error.message || "Incorrect email or password.");
+      }
+      const { data } = await authClient.getSession();
+      if (data?.user) setSessionUser({ id: data.user.id, name: data.user.name || email.split("@")[0], email: data.user.email });
+      else setAuthError("Account created. Please sign in to continue.");
+    } catch (e) { setAuthError(e instanceof Error ? e.message : "Authentication failed."); }
+    finally { setBusy(false); }
+  }
+  async function signOut() { await authClient.signOut(); setSessionUser(null); setHousehold(null); setMissions([]); }
+  async function createHousehold() {
+    setBusy(true);
+    try { const data = await apiFetch<{ household: Household; members: Member[] }>("/api/household", { method:"POST", body:JSON.stringify({ action:"create", name:householdName, displayName:sessionUser?.name }) }); setHousehold(data.household); setMembers(data.members); await loadHousehold(); }
+    catch(e) { notify(e instanceof Error ? e.message : "Could not create crew."); }
+    finally { setBusy(false); }
+  }
+  async function joinHousehold(e: FormEvent) {
+    e.preventDefault(); setBusy(true);
+    try { const data = await apiFetch<{ household: Household; members: Member[] }>("/api/household", { method:"POST", body:JSON.stringify({ action:"join", code:crewCode, displayName:sessionUser?.name }) }); setHousehold(data.household); setMembers(data.members); await loadHousehold(); }
+    catch(e) { notify(e instanceof Error ? e.message : "Could not join crew."); }
+    finally { setBusy(false); }
+  }
+  async function makeInvite() {
+    try { const data = await apiFetch<{ code: string }>("/api/household", { method:"POST", body:JSON.stringify({ action:"invite" }) }); setInviteCode(data.code); await navigator.clipboard?.writeText(data.code); notify("CREW CODE COPIED"); }
+    catch(e) { notify(e instanceof Error ? e.message : "Could not create invite."); }
+  }
+  async function saveMission(e: FormEvent) {
+    e.preventDefault(); if (!pickedPin || !household) return;
+    setBusy(true);
+    try {
+      const data = await apiFetch<{ mission: Mission }>("/api/missions", { method:"POST", body:JSON.stringify({
+        householdId: household.id, title: missionTitle, description: missionDescription,
+        assignedTo, latitude: pickedPin.lat, longitude: pickedPin.lng,
+        locationName: `${pickedPin.lat.toFixed(4)}, ${pickedPin.lng.toFixed(4)}`, rewardXp: Number(rewardXp), dueAt: dueAt || null
+      })});
+      setMissions(prev => [data.mission, ...prev]); setShowMissionForm(false); setPickedPin(null); setDropMode(false); setMissionTitle(""); setMissionDescription(""); setDueAt(""); notify("MISSION DISPATCHED");
+    } catch(e) { notify(e instanceof Error ? e.message : "Mission failed."); }
+    finally { setBusy(false); }
+  }
+  async function updateMission(m: Mission) {
+    try {
+      const status = m.status === "completed" ? "available" : "completed";
+      await apiFetch("/api/missions", { method:"PATCH", body:JSON.stringify({ householdId: household?.id, missionId:m.id, status }) });
+      setMissions(prev => prev.map(x => x.id === m.id ? { ...x, status } : x)); notify(status === "completed" ? "MISSION PASSED" : "MISSION REOPENED");
+    } catch(e) { notify(e instanceof Error ? e.message : "Could not update mission."); }
+  }
+  const activeMissions = useMemo(() => missions.filter(m => filter === "all" || (filter === "open" ? m.status !== "completed" : m.assigned_to === sessionUser?.id)), [missions, filter, sessionUser?.id]);
+  const xp = missions.filter(m => m.status === "completed").reduce((sum,m) => sum + m.reward_xp, 0);
+  const wanted = Math.min(5, missions.filter(m => m.status !== "completed" && m.due_at && new Date(m.due_at) < new Date()).length);
+  if (authLoading) return <div className="splash"><div className="brand-mark">VC</div><p>CONNECTING TO VICE CITY...</p></div>;
+  if (!sessionUser) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark">VC</div><div className="eyebrow">VICE CITY // HOUSEHOLD NETWORK</div><h1>{authMode === "signin" ? "WELCOME BACK, PLAYER" : "JOIN THE CREW"}</h1><p>One household. One mission board. Zero boring chore charts.</p><form onSubmit={submitAuth}>{authMode === "signup" && <label>PLAYER NAME<input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="Your in-game name" maxLength={50}/></label>}<label>EMAIL<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="you@example.com"/></label><label>PASSWORD<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={8} placeholder="At least 8 characters"/></label>{authError && <div className="error-message">{authError}</div>}<button className="primary full" disabled={busy}>{busy?<LoaderCircle className="spin"/>:null}{authMode==="signin"?"SIGN IN":"CREATE ACCOUNT"}</button></form><button className="text-button" onClick={()=>{setAuthMode(authMode==="signin"?"signup":"signin");setAuthError("");}}>{authMode==="signin"?"New to the crew? Create an account":"Already have an account? Sign in"}</button></div></div>;
+  if (!household) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark">VC</div><div className="eyebrow">PLAYER CONNECTED</div><h1>BUILD YOUR CREW</h1><p>Create your household HQ or join an existing crew with an invite code.</p><label>HOUSEHOLD NAME<input value={householdName} onChange={e=>setHouseholdName(e.target.value)}/></label><button className="primary full" disabled={busy} onClick={createHousehold}><Plus size={16}/> CREATE HOUSEHOLD</button><div className="or-line"><span>OR JOIN A CREW</span></div><form onSubmit={joinHousehold}><label>INVITE CODE<input value={crewCode} onChange={e=>setCrewCode(e.target.value.toUpperCase())} required placeholder="8-CHARACTER CODE" maxLength={8}/></label><button className="secondary full" disabled={busy}><UserPlus size={16}/> JOIN HOUSEHOLD</button></form><button className="text-button" onClick={signOut}>Sign out</button></div></div>;
+  return <div className="app-shell">
+    <header className="topbar"><div className="brand"><div className="brand-mark">VC</div><div><b>VICE CITY LIFE</b><small>HOME EDITION // GLOBAL MISSIONS</small></div></div><div className="top-status"><span className="online-dot"/> {household.name.toUpperCase()} <span className="divider-v"/> <span className="wanted">{Array.from({length:5},(_,i)=><span key={i} className={i<wanted?"star on":"star"}>★</span>)}</span></div><button className="avatar" onClick={signOut} title="Sign out"><LogOut size={16}/></button></header>
+    <nav className="nav"><button className={screen==="map"?"active":""} onClick={()=>setScreen("map")}><MapPinned size={16}/> WORLD MAP</button><button className={screen==="missions"?"active":""} onClick={()=>setScreen("missions")}><ClipboardList size={16}/> MISSIONS <span className="nav-count">{missions.filter(m=>m.status!=="completed").length}</span></button><button className={screen==="crew"?"active":""} onClick={()=>setScreen("crew")}><Users size={16}/> CREW ({members.length})</button></nav>
+    <main className="main-content">
+      {screen==="map" && <><div className="map-heading"><div><div className="eyebrow">OPEN WORLD // LIVE MISSION NETWORK</div><h1>THE WORLD IS YOURS</h1><p>Drop a pin anywhere. Give the crew a mission.</p></div><div className="map-actions"><button className={dropMode?"primary":"secondary"} onClick={()=>{setDropMode(!dropMode);setPickedPin(null);}}><MapPin size={16}/>{dropMode?"CANCEL PIN DROP":"DROP MISSION PIN"}</button><button className="secondary" onClick={()=>setPanelOpen(!panelOpen)}><ClipboardList size={16}/>{panelOpen?"HIDE":"SHOW"} MISSIONS</button></div></div>
+        <div className="map-workspace"><div className="world-map"><MapContainer center={[20,0]} zoom={2} minZoom={2} maxZoom={18} worldCopyJump zoomControl={false} scrollWheelZoom className="leaflet-map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>' url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"/><ZoomControl position="bottomright"/><LocateButton/><MapClick enabled={dropMode} onPick={pin=>{setPickedPin(pin);setShowMissionForm(true);}}/>{missions.filter(m=>m.latitude!==null&&m.longitude!==null).map(m=><Marker key={m.id} position={[m.latitude as number,m.longitude as number]} icon={pinIcon(m.status==="completed")} eventHandlers={{click:()=>notify(`${m.title} · ${m.status.toUpperCase()}`)}}/>)}</MapContainer>{dropMode&&<div className="map-instruction"><MapPin size={16}/> TAP ANYWHERE ON THE MAP TO DROP A MISSION PIN</div>}</div>
+        {panelOpen&&<aside className="mission-sidebar"><div className="sidebar-head"><div><div className="eyebrow">YOUR CREW // OBJECTIVES</div><h2>MISSION FEED</h2></div><span className="live-pill">LIVE</span></div><div className="filter-tabs"><button className={filter==="all"?"selected":""} onClick={()=>setFilter("all")}>ALL</button><button className={filter==="mine"?"selected":""} onClick={()=>setFilter("mine")}>ASSIGNED TO ME</button><button className={filter==="open"?"selected":""} onClick={()=>setFilter("open")}>OPEN</button></div><div className="mission-feed">{activeMissions.length===0?<div className="empty-state"><MapPin size={28}/><b>NO ACTIVE MISSIONS</b><p>Drop a pin on the map to create the first one.</p></div>:activeMissions.map(m=><article className={`mission-card ${m.status==="completed"?"complete":""}`} key={m.id}><div className="mission-card-top"><span className="mission-kind">SIDE QUEST</span><span className="xp">+{m.reward_xp} XP</span></div><h3>{m.title}</h3><p>{m.description||"No briefing supplied."}</p><div className="mission-location"><MapPin size={12}/>{m.location_name||"Pinned location"}</div><div className="mission-card-bottom"><span>{m.assigned_to?members.find(x=>x.id===m.assigned_to)?.name||"Crew member":"EVERYONE"}</span><button className={m.status==="completed"?"secondary tiny":"complete-button"} onClick={()=>updateMission(m)}>{m.status==="completed"?<><Check size={12}/> PASSED</>:"COMPLETE"}</button></div></article>)}</div></aside>}
+        </div><div className="map-footnote"><span><i className="dot pink"/> ACTIVE MISSION</span><span><i className="dot green"/> COMPLETED</span><span><Navigation size={12}/> OPENSTREETMAP WORLD DATA</span></div></>}
+      {screen==="missions"&&<><section className="page-heading"><div><div className="eyebrow">TASK FORCE // HOUSEHOLD OBJECTIVES</div><h1>MISSION BOARD</h1><p>Everyday responsibilities. Unusually dramatic presentation.</p></div><button className="primary" onClick={()=>{setScreen("map");setDropMode(true);notify("TAP THE MAP TO PLACE YOUR MISSION");}}><Plus size={16}/> NEW MISSION</button></section><div className="mission-list">{missions.map(m=><article className={`mission-card ${m.status==="completed"?"complete":""}`} key={m.id}><div className="mission-copy"><div className="eyebrow">SIDE QUEST // {m.assigned_to?members.find(x=>x.id===m.assigned_to)?.name||"CREW":"EVERYONE"}</div><h3>{m.title}</h3><p>{m.description}</p><small>{m.location_name}</small></div><div className="mission-reward"><b>+{m.reward_xp} XP</b><small>{m.status==="completed"?"MISSION PASSED":"AVAILABLE"}</small></div><button className={m.status==="completed"?"secondary":"complete-button"} onClick={()=>updateMission(m)}>{m.status==="completed"?"UNDO":"COMPLETE"}</button></article>)}</div></>}
+      {screen==="crew"&&<><section className="page-heading"><div><div className="eyebrow">MULTIPLAYER // HOUSEHOLD ROSTER</div><h1>THE CREW</h1><p>Invite family members and assign missions directly to them.</p></div><button className="primary" onClick={makeInvite}><UserPlus size={16}/> ADD CREW MEMBER</button></section><div className="crew-grid">{members.map((m,i)=><article className="crew-card" key={m.id}><div className={`pixel-avatar avatar-${i%4}`}><span>{m.name.split(" ").map(x=>x[0]).join("").slice(0,2).toUpperCase()}</span></div><b>{m.name}</b><small>{m.role.toUpperCase()}</small><div className="crew-xp">{missions.filter(x=>x.assigned_to===m.id&&x.status==="completed").reduce((s,x)=>s+x.reward_xp,0)} XP</div></article>)}</div>{inviteCode&&<div className="invite-box"><div><div className="eyebrow">CREW INVITATION // SHARE THIS CODE</div><strong>{inviteCode}</strong><p>They create an account, choose Join a Crew and enter this code.</p></div><button className="secondary" onClick={()=>navigator.clipboard?.writeText(inviteCode)}><Copy size={15}/> COPY CODE</button></div>}</>}
+    </main>
+    <footer><span>VICE CITY LIFE © 2026</span><span>ALL YOUR BASE ARE BELONG TO THE HOUSEHOLD</span><span>BUILD 0.2.0</span></footer>
+    {showMissionForm&&pickedPin&&<div className="modal-backdrop" onClick={()=>setShowMissionForm(false)}><form className="mission-modal" onClick={e=>e.stopPropagation()} onSubmit={saveMission}><div className="modal-head"><div><div className="eyebrow">NEW LOCATION // MISSION BRIEFING</div><h2>DISPATCH A MISSION</h2></div><button type="button" className="icon-button" onClick={()=>setShowMissionForm(false)}><X/></button></div><div className="pin-coords"><MapPin size={14}/>{pickedPin.lat.toFixed(5)}, {pickedPin.lng.toFixed(5)}</div><label>MISSION TITLE<input autoFocus value={missionTitle} onChange={e=>setMissionTitle(e.target.value)} required maxLength={100} placeholder="Operation School Run"/></label><label>BRIEFING<textarea value={missionDescription} onChange={e=>setMissionDescription(e.target.value)} rows={3} placeholder="What's the objective?"/></label><div className="form-row"><label>ASSIGN TO<select value={assignedTo} onChange={e=>setAssignedTo(e.target.value)}><option value="everyone">Everyone</option>{members.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><label>XP REWARD<select value={rewardXp} onChange={e=>setRewardXp(e.target.value)}><option value="100">100 XP</option><option value="250">250 XP</option><option value="500">500 XP</option><option value="750">750 XP</option><option value="1000">1000 XP</option></select></label></div><label>DEADLINE (OPTIONAL)<input type="datetime-local" value={dueAt} onChange={e=>setDueAt(e.target.value)}/></label><button className="primary full" disabled={busy}><Send size={15}/> {busy?"DISPATCHING...":"DISPATCH MISSION"}</button></form></div>}
+    {toast&&<div className="toast">{toast}</div>}
+  </div>;
+}
