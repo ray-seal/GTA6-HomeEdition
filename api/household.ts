@@ -15,7 +15,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!rows.length) return res.status(200).json({ household: null, members: [] });
       const household = rows[0];
       const members = await sql`
-        SELECT user_id AS id, display_name AS name, role
+        SELECT user_id AS id, display_name AS name, role, profile_image
         FROM household_members WHERE household_id = ${household.id}
         ORDER BY joined_at ASC
       `;
