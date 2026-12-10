@@ -19,7 +19,7 @@ function MapClick({ enabled, onPick }: { enabled: boolean; onPick: (pin: Pin) =>
 function LocateButton() {
   const map = useMap();
   useEffect(() => {
-    const control = L.control({ position: "topleft" });
+    const control = new L.Control({ position: "topleft" });
     control.onAdd = () => {
       const button = L.DomUtil.create("button", "map-control locate-control");
       button.type = "button";
