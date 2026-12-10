@@ -1,18 +1,16 @@
-import { createAuthClient } from "@neon/auth";
 import { BetterAuthReactAdapter } from "@neon/auth/react/adapters";
 
-export const authClient = createAuthClient(import.meta.env.VITE_NEON_AUTH_URL, {
-  adapter: BetterAuthReactAdapter()
-});
+const authAdapter = BetterAuthReactAdapter()(import.meta.env.VITE_NEON_AUTH_URL);
+export const authClient = authAdapter.getBetterAuthInstance();
 
 export async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const { data, error } = await authClient.token();
-  if (error || !data?.token) throw new Error("Your session has expired. Please sign in again.");
+  const token = await authAdapter.getJWTToken(false);
+  if (!token) throw new Error("Your session has expired. Please sign in again.");
   const response = await fetch(url, {
     ...options,
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${data.token}`,
+      Authorization: `Bearer ${token}`,
       ...(options.headers || {})
     }
   });
