@@ -77,7 +77,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         updated AS (
           UPDATE missions m SET
             status = CASE
-              WHEN m.reward_mode IN ('everyone','first') AND EXISTS (SELECT 1 FROM inserted) THEN 'completed'
+              WHEN m.reward_mode IN ('everyone','first') AND EXISTS (SELECT 1 FROM xp_ledger l WHERE l.mission_id = m.id) THEN 'completed'
               WHEN m.reward_mode = 'individual' AND (
                 SELECT COUNT(*) FROM xp_ledger l WHERE l.mission_id = m.id
               ) >= (
@@ -87,7 +87,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               ELSE m.status
             END,
             completed_at = CASE
-              WHEN m.reward_mode IN ('everyone','first') AND EXISTS (SELECT 1 FROM inserted) THEN now()
+              WHEN m.reward_mode IN ('everyone','first') AND EXISTS (SELECT 1 FROM xp_ledger l WHERE l.mission_id = m.id) THEN COALESCE(m.completed_at, now())
               WHEN m.reward_mode = 'individual' AND (
                 SELECT COUNT(*) FROM xp_ledger l WHERE l.mission_id = m.id
               ) >= (
