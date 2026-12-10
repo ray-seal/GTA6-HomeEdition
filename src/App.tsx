@@ -1,4 +1,5 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import { MapContainer, TileLayer, Marker, useMapEvents, ZoomControl, useMap } from "react-leaflet";
 import L from "leaflet";
 import { authClient, apiFetch } from "./auth";
@@ -17,7 +18,22 @@ function MapClick({ enabled, onPick }: { enabled: boolean; onPick: (pin: Pin) =>
 }
 function LocateButton() {
   const map = useMap();
-  return <button className="map-control locate-control" title="Find my location" onClick={() => map.locate({ setView: true, maxZoom: 15 })}><Crosshair size={17}/></button>;
+  useEffect(() => {
+    const control = L.control({ position: "topleft" });
+    control.onAdd = () => {
+      const button = L.DomUtil.create("button", "map-control locate-control");
+      button.type = "button";
+      button.title = "Find my location";
+      button.setAttribute("aria-label", "Find my location");
+      button.textContent = "◎";
+      L.DomEvent.disableClickPropagation(button);
+      L.DomEvent.on(button, "click", () => map.locate({ setView: true, maxZoom: 15 }));
+      return button;
+    };
+    control.addTo(map);
+    return () => { control.remove(); };
+  }, [map]);
+  return null;
 }
 export default function App() {
   const [sessionUser, setSessionUser] = useState<User | null>(null);
