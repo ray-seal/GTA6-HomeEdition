@@ -3,8 +3,8 @@ self.addEventListener("push", event => {
   try { data = event.data ? event.data.json() : {}; } catch {}
   event.waitUntil(self.registration.showNotification(data.title || "Vice City Life", {
     body: data.body || "Your crew has an update.",
-    icon: data.icon || "/icon-192.png",
-    badge: "/icon-192.png",
+    icon: data.icon || "/icon.svg",
+    badge: "/icon.svg",
     data: { url: data.url || "/" }
   }));
 });
