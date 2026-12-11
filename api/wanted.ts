@@ -10,8 +10,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!householdId || !targetUserId) return res.status(400).json({ error: "Choose a crew member." });
     const actor = await assertMember(String(householdId), user.id);
     if (!["owner", "parent"].includes(actor.role)) return res.status(403).json({ error: "Only the crew owner or a crew leader can issue wanted stars." });
-    const target = await assertMember(String(householdId), String(targetUserId));
-    if (target.role === "owner") return res.status(403).json({ error: "The crew owner cannot be given a manual wanted star." });
+    if (String(targetUserId) === user.id) return res.status(400).json({ error: "You cannot issue a wanted star to yourself." });
+    await assertMember(String(householdId), String(targetUserId));
     const result = await sql`WITH current_count AS (
       SELECT count(*)::int AS total FROM wanted_stars
       WHERE household_id = ${householdId} AND user_id = ${targetUserId} AND cleared_at IS NULL
