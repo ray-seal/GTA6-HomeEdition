@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { randomBytes } from "node:crypto";
 import { assertMember, fail, methodNotAllowed, requireUser, sql } from "./_lib.js";
+import { sendPush } from "./_push.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
@@ -54,6 +55,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const rows = await sql`SELECT id, name FROM households WHERE id = ${householdId}`;
       const members = await sql`SELECT user_id AS id, display_name AS name, role FROM household_members WHERE household_id = ${householdId} ORDER BY joined_at`;
       return res.status(200).json({ household: rows[0], members });
+    }
+    if (action === "setRole") {
+      const { householdId, targetUserId, role } = req.body || {};
+      if (!householdId || !targetUserId || !["parent", "member"].includes(role)) return res.status(400).json({ error: "Invalid crew role change." });
+      const actor = await assertMember(String(householdId), user.id);
+      if (actor.role !== "owner") return res.status(403).json({ error: "Only the household owner can promote or demote crew leaders." });
+      if (String(targetUserId) === user.id) return res.status(400).json({ error: "You cannot change your own crew role." });
+      const target = await assertMember(String(householdId), String(targetUserId));
+      if (target.role === "owner") return res.status(403).json({ error: "The household owner role cannot be changed." });
+      const rows = await sql`UPDATE household_members SET role = ${role} WHERE household_id = ${householdId} AND user_id = ${targetUserId} RETURNING user_id AS id, display_name AS name, role`;
+      await sendPush(String(householdId), [String(targetUserId)], role === "parent" ? "PROMOTED TO CREW LEADER" : "CREW ROLE UPDATED", role === "parent" ? "You have been given crew leader rights." : "Your crew leader rights have been removed.", "/");
+      return res.status(200).json({ member: rows[0] });
     }
     if (action === "invite") {
       const rows = await sql`SELECT household_id FROM household_members WHERE user_id = ${user.id} ORDER BY joined_at LIMIT 1`;
