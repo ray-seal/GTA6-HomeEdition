@@ -1,6 +1,44 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { assertMember, fail, methodNotAllowed, requireUser, sql } from "./_lib.js";
 
+async function expireMissions(householdId: string) {
+  await sql`
+    WITH expired AS (
+      UPDATE missions
+      SET status = 'failed'
+      WHERE household_id = ${householdId}
+        AND status IN ('available', 'active')
+        AND due_at IS NOT NULL
+        AND due_at <= now()
+      RETURNING id, household_id, assigned_to, title, due_at
+    ),
+    candidates AS (
+      SELECT e.id AS mission_id, e.household_id, hm.user_id,
+        'Timed out: ' || e.title AS reason, e.due_at
+      FROM expired e
+      JOIN household_members hm ON hm.household_id = e.household_id
+        AND (e.assigned_to IS NULL OR hm.user_id = e.assigned_to)
+    ),
+    ranked AS (
+      SELECT c.*,
+        row_number() OVER (PARTITION BY c.user_id ORDER BY c.due_at, c.mission_id) AS penalty_number
+      FROM candidates c
+    ),
+    active_counts AS (
+      SELECT user_id, count(*)::int AS active_count
+      FROM wanted_stars
+      WHERE household_id = ${householdId} AND cleared_at IS NULL
+      GROUP BY user_id
+    )
+    INSERT INTO wanted_stars (household_id, user_id, mission_id, reason)
+    SELECT r.household_id, r.user_id, r.mission_id, r.reason
+    FROM ranked r
+    LEFT JOIN active_counts a ON a.user_id = r.user_id
+    WHERE COALESCE(a.active_count, 0) + r.penalty_number <= 5
+    ON CONFLICT (mission_id, user_id) WHERE mission_id IS NOT NULL DO NOTHING
+  `;
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const user = await requireUser(req);
@@ -8,16 +46,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const householdId = String(req.query.householdId || "");
       if (!householdId) return res.status(400).json({ error: "Missing household." });
       await assertMember(householdId, user.id);
-      const [rows, totals] = await Promise.all([
+      await expireMissions(householdId);
+      const [rows, totals, stars] = await Promise.all([
         sql`SELECT id, title, description, mission_type, assigned_to, location_name,
           latitude, longitude, reward_xp, reward_mode, status, due_at, created_at, completed_at
           FROM missions WHERE household_id = ${householdId}
-          ORDER BY CASE WHEN status = 'completed' THEN 1 ELSE 0 END, created_at DESC`,
+          ORDER BY CASE WHEN status = 'failed' THEN 2 WHEN status = 'completed' THEN 1 ELSE 0 END, created_at DESC`,
         sql`SELECT user_id, COALESCE(SUM(xp), 0)::int AS xp
-          FROM xp_ledger WHERE household_id = ${householdId} GROUP BY user_id`
+          FROM xp_ledger WHERE household_id = ${householdId} GROUP BY user_id`,
+        sql`SELECT user_id, count(*)::int AS stars
+          FROM wanted_stars WHERE household_id = ${householdId} AND cleared_at IS NULL
+          GROUP BY user_id`
       ]);
       const xpByUser = Object.fromEntries(totals.map((row: any) => [row.user_id, Number(row.xp)]));
-      return res.status(200).json({ missions: rows, xpByUser });
+      const wantedByUser = Object.fromEntries(stars.map((row: any) => [row.user_id, Number(row.stars)]));
+      return res.status(200).json({ missions: rows, xpByUser, wantedByUser });
     }
     if (req.method === "POST") {
       const { householdId, title, description, assignedTo, latitude, longitude, locationName, dueAt, rewardXp, rewardMode } = req.body || {};
@@ -49,12 +92,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const { householdId, missionId, status } = req.body || {};
       if (!householdId || !missionId || !["available", "active", "completed"].includes(status)) return res.status(400).json({ error: "Invalid mission update." });
       await assertMember(String(householdId), user.id);
+      await expireMissions(String(householdId));
       if (status !== "completed") {
         const rows = await sql`UPDATE missions SET status = ${status}, completed_at = NULL
-          WHERE id = ${missionId} AND household_id = ${householdId} RETURNING id, status`;
-        if (!rows.length) return res.status(404).json({ error: "Mission not found." });
+          WHERE id = ${missionId} AND household_id = ${householdId} AND status <> 'failed' RETURNING id, status`;
+        if (!rows.length) {
+          const existing = await sql`SELECT status FROM missions WHERE id = ${missionId} AND household_id = ${householdId}`;
+          if (!existing.length) return res.status(404).json({ error: "Mission not found." });
+          if (existing[0].status === "failed") return res.status(409).json({ error: "This mission has failed and can no longer be completed." });
+          return res.status(409).json({ error: "Mission could not be updated." });
+        }
         return res.status(200).json({ mission: rows[0], awardedXp: 0 });
       }
+      const current = await sql`SELECT status FROM missions WHERE id = ${missionId} AND household_id = ${householdId}`;
+      if (!current.length) return res.status(404).json({ error: "Mission not found." });
+      if (current[0].status === "failed") return res.status(409).json({ error: "This mission has failed and can no longer be completed." });
       const result = await sql`
         WITH locked AS (
           SELECT * FROM missions WHERE id = ${missionId} AND household_id = ${householdId} FOR UPDATE
