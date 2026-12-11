@@ -3,7 +3,7 @@ import { assertMember, fail, methodNotAllowed, requireUser, sql } from "./_lib.j
 import { sendPush } from "./_push.js";
 
 async function expireMissions(householdId: string) {
-  await sql`
+  const issued = await sql`
     WITH expired AS (
       UPDATE missions
       SET status = 'failed'
@@ -37,7 +37,10 @@ async function expireMissions(householdId: string) {
     LEFT JOIN active_counts a ON a.user_id = r.user_id
     WHERE COALESCE(a.active_count, 0) + r.penalty_number <= 5
     ON CONFLICT (mission_id, user_id) WHERE mission_id IS NOT NULL DO NOTHING
+    RETURNING user_id
   `;
+  const recipients = [...new Set(issued.map((row: any) => String(row.user_id)))];
+  await sendPush(householdId, recipients, "WANTED LEVEL INCREASED", "An overdue mission has failed. Your wanted level has increased.", "/");
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
