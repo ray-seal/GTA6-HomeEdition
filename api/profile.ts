@@ -15,7 +15,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         sql`SELECT
           (SELECT COUNT(DISTINCT mission_id)::int FROM xp_ledger WHERE household_id = ${householdId} AND user_id = ${user.id}) AS missions_completed,
           (SELECT COALESCE(SUM(xp), 0)::int FROM xp_ledger WHERE household_id = ${householdId} AND user_id = ${user.id}) AS xp_earned,
-          (SELECT COUNT(*)::int FROM missions WHERE household_id = ${householdId} AND created_by = ${user.id}) AS missions_created`
+          (SELECT COUNT(*)::int FROM missions WHERE household_id = ${householdId} AND created_by = ${user.id}) AS missions_created,
+          (SELECT COUNT(*)::int FROM wanted_stars WHERE household_id = ${householdId} AND user_id = ${user.id}) AS stars_received,
+          (SELECT COUNT(*)::int FROM wanted_stars WHERE household_id = ${householdId} AND user_id = ${user.id} AND cleared_at IS NOT NULL) AS stars_lost`
       ]);
       return res.status(200).json({ profile: profile[0], stats: stats[0] });
     }
