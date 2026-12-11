@@ -132,6 +132,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           ON CONFLICT DO NOTHING
           RETURNING user_id, xp
         ),
+        cleared AS (
+          UPDATE wanted_stars ws
+          SET cleared_at = now()
+          WHERE ws.id IN (
+            SELECT (
+              SELECT star.id
+              FROM wanted_stars star
+              WHERE star.household_id = ${householdId}
+                AND star.user_id = earned.user_id
+                AND star.cleared_at IS NULL
+              ORDER BY star.created_at ASC, star.id ASC
+              LIMIT 1
+            )
+            FROM (SELECT DISTINCT user_id FROM inserted) earned
+          )
+          RETURNING ws.user_id
+        ),
         updated AS (
           UPDATE missions m SET
             status = CASE
@@ -164,13 +181,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           RETURNING m.id, m.status
         )
         SELECT updated.id, updated.status,
-          COALESCE((SELECT SUM(xp) FROM inserted), 0)::int AS awarded_xp
+          COALESCE((SELECT SUM(xp) FROM inserted), 0)::int AS awarded_xp,
+          (SELECT COUNT(*) FROM cleared)::int AS cleared_stars
         FROM updated
       `;
       if (!result.length) return res.status(404).json({ error: "Mission not found." });
       return res.status(200).json({
         mission: { id: result[0].id, status: result[0].status },
-        awardedXp: Number(result[0].awarded_xp || 0)
+        awardedXp: Number(result[0].awarded_xp || 0),
+        clearedStars: Number(result[0].cleared_stars || 0)
       });
     }
     return methodNotAllowed(res, ["GET", "POST", "PATCH"]);
