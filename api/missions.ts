@@ -77,9 +77,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         updated AS (
           UPDATE missions m SET
             status = CASE
-              WHEN m.reward_mode IN ('everyone','first') AND EXISTS (SELECT 1 FROM xp_ledger l WHERE l.mission_id = m.id) THEN 'completed'
+              WHEN m.reward_mode IN ('everyone','first') AND (
+                EXISTS (SELECT 1 FROM inserted) OR EXISTS (SELECT 1 FROM xp_ledger l WHERE l.mission_id = m.id)
+              ) THEN 'completed'
               WHEN m.reward_mode = 'individual' AND (
-                SELECT COUNT(*) FROM xp_ledger l WHERE l.mission_id = m.id
+                (SELECT COUNT(*) FROM xp_ledger l WHERE l.mission_id = m.id)
+                + (SELECT COUNT(*) FROM inserted)
               ) >= (
                 SELECT COUNT(*) FROM household_members hm WHERE hm.household_id = m.household_id
                   AND (m.assigned_to IS NULL OR hm.user_id = m.assigned_to)
@@ -87,13 +90,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               ELSE m.status
             END,
             completed_at = CASE
-              WHEN m.reward_mode IN ('everyone','first') AND EXISTS (SELECT 1 FROM xp_ledger l WHERE l.mission_id = m.id) THEN COALESCE(m.completed_at, now())
+              WHEN m.reward_mode IN ('everyone','first') AND (
+                EXISTS (SELECT 1 FROM inserted) OR EXISTS (SELECT 1 FROM xp_ledger l WHERE l.mission_id = m.id)
+              ) THEN COALESCE(m.completed_at, now())
               WHEN m.reward_mode = 'individual' AND (
-                SELECT COUNT(*) FROM xp_ledger l WHERE l.mission_id = m.id
+                (SELECT COUNT(*) FROM xp_ledger l WHERE l.mission_id = m.id)
+                + (SELECT COUNT(*) FROM inserted)
               ) >= (
                 SELECT COUNT(*) FROM household_members hm WHERE hm.household_id = m.household_id
                   AND (m.assigned_to IS NULL OR hm.user_id = m.assigned_to)
-              ) THEN now()
+              ) THEN COALESCE(m.completed_at, now())
               ELSE m.completed_at
             END
           WHERE m.id = ${missionId} AND m.household_id = ${householdId}
