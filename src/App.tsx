@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { MapContainer, TileLayer, Marker, useMapEvents, ZoomControl, useMap } from "react-leaflet";
 import L from "leaflet";
 import { authClient, apiFetch } from "./auth";
-import { MapPinned, Users, ClipboardList, Plus, UserRound, Crosshair, MapPin, Check, Clock3, Star, Copy, Send, X, LoaderCircle, UserPlus, Navigation, Camera, Trophy, Target, Award } from "lucide-react";
+import { MapPinned, Users, ClipboardList, Plus, UserRound, Crosshair, MapPin, Check, Clock3, Star, Copy, Send, X, LoaderCircle, UserPlus, Navigation, Camera, Trophy, Target, Award, Bell } from "lucide-react";
 
 type User = { id: string; name: string; email?: string };
 type Member = { id: string; name: string; role: string; profile_image?: string | null };
@@ -11,6 +11,7 @@ type Household = { id: string; name: string; role?: string };
 type Mission = { id: string; title: string; description: string; mission_type: string; assigned_to: string | null; location_name: string; latitude: number | null; longitude: number | null; reward_xp: number; reward_mode: "everyone" | "first" | "individual"; status: string; due_at: string | null; created_at: string };
 type Pin = { lat: number; lng: number };
 const pinIcon = (done = false) => L.divIcon({ className: "mission-marker-wrap", html: `<div class="mission-marker ${done ? "done" : ""}"><span>★</span></div>`, iconSize: [32, 40], iconAnchor: [16, 38] });
+function decodeVapidKey(value: string) { const padding = "=".repeat((4 - value.length % 4) % 4); const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/"); const raw = window.atob(base64); return Uint8Array.from(raw, c => c.charCodeAt(0)); }
 
 function MapClick({ enabled, onPick }: { enabled: boolean; onPick: (pin: Pin) => void }) {
   useMapEvents({ click(e) { if (enabled) onPick({ lat: e.latlng.lat, lng: e.latlng.lng }); } });
@@ -72,6 +73,7 @@ export default function App() {
   const [profileName, setProfileName] = useState("");
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [profileStats, setProfileStats] = useState({ missions_completed: 0, xp_earned: 0, missions_created: 0 });
+  const [pushEnabled, setPushEnabled] = useState(false);
 
   function notify(message: string) { setToast(message); window.setTimeout(() => setToast(""), 2800); }
   async function loadHousehold() {
@@ -136,6 +138,40 @@ export default function App() {
     try { const data = await apiFetch<{ code: string }>("/api/household", { method:"POST", body:JSON.stringify({ action:"invite" }) }); setInviteCode(data.code); await navigator.clipboard?.writeText(data.code); notify("CREW CODE COPIED"); }
     catch(e) { notify(e instanceof Error ? e.message : "Could not create invite."); }
   }
+  async function changeCrewRole(member: Member) {
+    if (!household) return;
+    const role = member.role === "parent" ? "member" : "parent";
+    try {
+      await apiFetch("/api/household", { method: "POST", body: JSON.stringify({ action: "setRole", householdId: household.id, targetUserId: member.id, role }) });
+      await loadHousehold();
+      notify(role === "parent" ? `${member.name.toUpperCase()} PROMOTED TO CREW LEADER` : `${member.name.toUpperCase()} ROLE UPDATED`);
+    } catch (e) { notify(e instanceof Error ? e.message : "Could not update crew role."); }
+  }
+  async function issueWantedStar(member: Member) {
+    if (!household) return;
+    const reason = window.prompt(`Issue a wanted star to ${member.name}?`, "Crew leader penalty");
+    if (reason === null) return;
+    try {
+      await apiFetch("/api/wanted", { method: "POST", body: JSON.stringify({ householdId: household.id, targetUserId: member.id, reason }) });
+      await loadHousehold();
+      notify(`WANTED STAR ISSUED TO ${member.name.toUpperCase()}`);
+    } catch (e) { notify(e instanceof Error ? e.message : "Could not issue wanted star."); }
+  }
+  async function enablePush() {
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) throw new Error("Push notifications are not supported by this browser.");
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") throw new Error("Notification permission was not granted.");
+      const config = await apiFetch<{ publicKey: string; configured: boolean }>("/api/push");
+      if (!config.configured || !config.publicKey) throw new Error("Push delivery is not configured on the server yet.");
+      const registration = await navigator.serviceWorker.register("/sw.js");
+      const existing = await registration.pushManager.getSubscription();
+      const subscription = existing || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeVapidKey(config.publicKey) as BufferSource });
+      await apiFetch("/api/push", { method: "POST", body: JSON.stringify({ action: "subscribe", subscription: subscription.toJSON() }) });
+      setPushEnabled(true);
+      notify("PUSH NOTIFICATIONS ENABLED");
+    } catch (e) { notify(e instanceof Error ? e.message : "Could not enable notifications."); }
+  }
   async function saveMission(e: FormEvent) {
     e.preventDefault(); if (!pickedPin || !household) return;
     setBusy(true);
@@ -174,7 +210,7 @@ export default function App() {
         {panelOpen&&<aside className="mission-sidebar"><div className="sidebar-head"><div><div className="eyebrow">YOUR CREW // OBJECTIVES</div><h2>MISSION FEED</h2></div><span className="live-pill">LIVE</span></div><div className="filter-tabs"><button className={filter==="all"?"selected":""} onClick={()=>setFilter("all")}>ALL</button><button className={filter==="mine"?"selected":""} onClick={()=>setFilter("mine")}>ASSIGNED TO ME</button><button className={filter==="open"?"selected":""} onClick={()=>setFilter("open")}>OPEN</button></div><div className="mission-feed">{activeMissions.length===0?<div className="empty-state"><MapPin size={28}/><b>NO ACTIVE MISSIONS</b><p>Drop a pin on the map to create the first one.</p></div>:activeMissions.map(m=><article className={`mission-card ${m.status==="completed"?"complete":""}`} key={m.id}><div className="mission-card-top"><span className="mission-kind">SIDE QUEST</span><span className="xp">+{m.reward_xp} XP · {m.reward_mode === "everyone" ? "ALL" : m.reward_mode === "first" ? "FIRST" : "EACH"}</span></div><h3>{m.title}</h3><p>{m.description||"No briefing supplied."}</p><div className="mission-location"><MapPin size={12}/>{m.location_name||"Pinned location"}</div><div className="mission-card-bottom"><span>{m.assigned_to?members.find(x=>x.id===m.assigned_to)?.name||"Crew member":"EVERYONE"}</span><button className={m.status==="completed"||m.status==="failed"?"secondary tiny":"complete-button"} disabled={m.status==="failed"} onClick={()=>updateMission(m)}>{m.status==="completed"?<><Check size={12}/> PASSED</>:m.status==="failed"?"FAILED":"COMPLETE"}</button></div></article>)}</div></aside>}
         </div><div className="map-footnote"><span><i className="dot pink"/> ACTIVE MISSION</span><span><i className="dot green"/> COMPLETED</span><span><Navigation size={12}/> OPENSTREETMAP WORLD DATA</span></div></>}
       {screen==="missions"&&<><section className="page-heading"><div><div className="eyebrow">TASK FORCE // HOUSEHOLD OBJECTIVES</div><h1>MISSION BOARD</h1><p>Everyday responsibilities. Unusually dramatic presentation.</p></div><button className="primary" onClick={()=>{setScreen("map");setDropMode(true);notify("TAP THE MAP TO PLACE YOUR MISSION");}}><Plus size={16}/> NEW MISSION</button></section><div className="mission-list">{missions.map(m=><article className={`mission-card ${m.status==="completed"?"complete":""}`} key={m.id}><div className="mission-copy"><div className="eyebrow">SIDE QUEST // {m.assigned_to?members.find(x=>x.id===m.assigned_to)?.name||"CREW":"EVERYONE"}</div><h3>{m.title}</h3><p>{m.description}</p><small>{m.location_name}</small></div><div className="mission-reward"><b>+{m.reward_xp} XP</b><small>{m.status==="completed"?"MISSION PASSED":m.status==="failed"?"MISSION FAILED":"AVAILABLE"}</small></div><button className={m.status==="completed"||m.status==="failed"?"secondary":"complete-button"} disabled={m.status==="failed"} onClick={()=>updateMission(m)}>{m.status==="completed"?"UNDO":m.status==="failed"?"FAILED":"COMPLETE"}</button></article>)}</div></>}
-      {screen==="crew"&&<><section className="page-heading"><div><div className="eyebrow">MULTIPLAYER // HOUSEHOLD ROSTER</div><h1>THE CREW</h1><p>Invite family members and assign missions directly to them.</p></div><button className="primary" onClick={makeInvite}><UserPlus size={16}/> ADD CREW MEMBER</button></section><div className="crew-grid">{members.map((m,i)=><article className="crew-card" key={m.id}><div className={`pixel-avatar avatar-${i%4}`}>{m.profile_image?<img src={m.profile_image} alt=""/>:<span>{m.name.split(" ").map(x=>x[0]).join("").slice(0,2).toUpperCase()}</span>}</div><b>{m.name}</b><small>{m.role.toUpperCase()}</small><div className="crew-xp">{xpByUser[m.id] || 0} XP</div></article>)}</div>{inviteCode&&<div className="invite-box"><div><div className="eyebrow">CREW INVITATION // SHARE THIS CODE</div><strong>{inviteCode}</strong><p>They create an account, choose Join a Crew and enter this code.</p></div><button className="secondary" onClick={()=>navigator.clipboard?.writeText(inviteCode)}><Copy size={15}/> COPY CODE</button></div>}</>}
+      {screen==="crew"&&<><section className="page-heading"><div><div className="eyebrow">MULTIPLAYER // HOUSEHOLD ROSTER</div><h1>THE CREW</h1><p>Invite family members and assign missions directly to them.</p></div><button className="primary" onClick={makeInvite}><UserPlus size={16}/> ADD CREW MEMBER</button></section><div className="crew-tools"><button className="secondary" onClick={enablePush}><Bell size={15}/> {pushEnabled ? "NOTIFICATIONS ENABLED" : "ENABLE PUSH NOTIFICATIONS"}</button><small>Allow alerts for new missions, crew promotions and wanted stars.</small></div><div className="crew-grid">{members.map((m,i)=><article className="crew-card" key={m.id}><div className={`pixel-avatar avatar-${i%4}`}>{m.profile_image?<img src={m.profile_image} alt=""/>:<span>{m.name.split(" ").map(x=>x[0]).join("").slice(0,2).toUpperCase()}</span>}</div><b>{m.name}</b><small>{m.role==="parent"?"CREW LEADER":m.role.toUpperCase()}</small><div className="crew-xp">{xpByUser[m.id] || 0} XP</div><div className="crew-wanted">{Array.from({length:5},(_,n)=><span key={n} className={n<(wantedByUser[m.id]||0)?"star on":"star"}>★</span>)}</div>{household.role==="owner" && m.role!=="owner" && <button className="secondary tiny" onClick={()=>changeCrewRole(m)}>{m.role==="parent"?"REMOVE LEADER":"PROMOTE TO LEADER"}</button>}{["owner","parent"].includes(household.role||"") && m.role!=="owner" && <button className="primary tiny" disabled={(wantedByUser[m.id]||0)>=5} onClick={()=>issueWantedStar(m)}>ISSUE WANTED STAR</button>}</article>)}</div>{inviteCode&&<div className="invite-box"><div><div className="eyebrow">CREW INVITATION // SHARE THIS CODE</div><strong>{inviteCode}</strong><p>They create an account, choose Join a Crew and enter this code.</p></div><button className="secondary" onClick={()=>navigator.clipboard?.writeText(inviteCode)}><Copy size={15}/> COPY CODE</button></div>}</>}
     </main>
     <footer><span>VICE CITY LIFE © 2026</span><span>ALL YOUR BASE ARE BELONG TO THE HOUSEHOLD</span><span>BUILD 0.2.0</span></footer>
     {profileOpen&&<div className="modal-backdrop" onClick={()=>setProfileOpen(false)}><section className="profile-modal" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><div className="eyebrow">PLAYER // ACCOUNT</div><h2>{showStats?"PLAYER STATISTICS":"YOUR PROFILE"}</h2></div><button className="icon-button" onClick={()=>setProfileOpen(false)}><X/></button></div>{showStats?<><div className="profile-stats"><div className="profile-stat"><Trophy/><b>{profileStats.xp_earned.toLocaleString()}</b><small>XP EARNED</small></div><div className="profile-stat"><Target/><b>{profileStats.missions_completed}</b><small>MISSIONS COMPLETED</small></div><div className="profile-stat"><Award/><b>{profileStats.missions_created}</b><small>MISSIONS CREATED</small></div></div><button className="secondary full" onClick={()=>setShowStats(false)}>BACK TO PROFILE</button></>:<><div className="profile-photo-wrap"><div className="profile-photo">{profileImage?<img src={profileImage} alt="Player avatar"/>:<UserRound size={34}/>}</div><label className="photo-upload"><Camera size={14}/> CHANGE PHOTO<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const bitmap=await createImageBitmap(file);const scale=Math.min(1,512/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Image editor unavailable");ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();let quality=0.82;let data=canvas.toDataURL("image/jpeg",quality);while(data.length>450000&&quality>0.4){quality-=0.08;data=canvas.toDataURL("image/jpeg",quality);}if(data.length>480000)throw new Error("That image is too detailed to compress. Try a smaller crop.");setProfileImage(data);notify("PROFILE PHOTO READY");}catch(err){notify(err instanceof Error?err.message:"Could not process that image.");}}}/></label></div><label className="profile-label">PLAYER USERNAME<input value={profileName} onChange={e=>setProfileName(e.target.value)} minLength={2} maxLength={30}/></label><button className="primary full" onClick={async()=>{try{const d=await apiFetch<{profile:{display_name:string;profile_image:string|null}}>("/api/profile",{method:"PATCH",body:JSON.stringify({displayName:profileName,profileImage})});setProfileName(d.profile.display_name);setProfileImage(d.profile.profile_image);await loadHousehold();setSessionUser(u=>u?{...u,name:d.profile.display_name}:u);notify("PLAYER PROFILE UPDATED");}catch(e){notify(e instanceof Error?e.message:"Could not save profile.");}}}>SAVE PROFILE</button><button className="secondary full profile-stats-button" onClick={()=>setShowStats(true)}><Trophy size={15}/> VIEW PLAYER STATS</button><button className="text-button" onClick={signOut}>SIGN OUT</button></>}</section></div>}
