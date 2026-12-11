@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { assertMember, fail, methodNotAllowed, requireUser, sql } from "./_lib.js";
+import { sendPush } from "./_push.js";
 
 async function expireMissions(householdId: string) {
   await sql`
@@ -86,6 +87,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await sql`INSERT INTO mission_notifications (mission_id, user_id)
         SELECT ${rows[0].id}, hm.user_id FROM household_members hm
         WHERE hm.household_id = ${householdId} AND hm.user_id <> ${user.id}`;
+      const recipients = await sql`SELECT user_id FROM household_members WHERE household_id = ${householdId} AND user_id <> ${user.id}`;
+      await sendPush(String(householdId), recipients.map((r: any) => String(r.user_id)), "NEW CREW MISSION", String(title).trim().slice(0,100), "/");
       return res.status(201).json({ mission: rows[0] });
     }
     if (req.method === "PATCH") {
