@@ -64,7 +64,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           WHERE hm.household_id = m.household_id
             AND (m.assigned_to IS NULL OR m.assigned_to = hm.user_id)
             AND (m.reward_mode <> 'individual' OR hm.user_id = ${user.id})
-            AND (m.reward_mode <> 'first' OR hm.user_id = ${user.id})
+            AND (m.reward_mode <> 'first' OR hm.user_id = COALESCE(m.assigned_to, ${user.id}))
             AND (m.reward_mode <> 'first' OR m.status <> 'completed')
         ),
         inserted AS (
