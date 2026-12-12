@@ -72,7 +72,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await assertMember(String(householdId), user.id);
       const assigned = assignedTo && assignedTo !== "everyone" ? String(assignedTo) : null;
       if (assigned) await assertMember(String(householdId), assigned);
-      const mode = ["everyone", "first", "individual"].includes(rewardMode) ? rewardMode : "everyone";
+      const mode = ["everyone", "first", "individual", "assignee"].includes(rewardMode) ? rewardMode : "everyone";
       const location = { name: String(locationName || "Mission location") };
       const rows = await sql`
         INSERT INTO missions (household_id, title, description, mission_type, assigned_to, location,
@@ -123,6 +123,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             AND (m.assigned_to IS NULL OR m.assigned_to = hm.user_id)
             AND (m.reward_mode <> 'individual' OR hm.user_id = ${user.id})
             AND (m.reward_mode <> 'first' OR hm.user_id = COALESCE(m.assigned_to, ${user.id}))
+            AND (m.reward_mode <> 'assignee' OR hm.user_id = COALESCE(m.assigned_to, ${user.id}))
             AND (m.reward_mode <> 'first' OR m.status <> 'completed')
         ),
         inserted AS (
@@ -152,7 +153,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         updated AS (
           UPDATE missions m SET
             status = CASE
-              WHEN m.reward_mode IN ('everyone','first') AND (
+              WHEN m.reward_mode IN ('everyone','first','assignee') AND (
                 EXISTS (SELECT 1 FROM inserted) OR EXISTS (SELECT 1 FROM xp_ledger l WHERE l.mission_id = m.id)
               ) THEN 'completed'
               WHEN m.reward_mode = 'individual' AND (
