@@ -11,3 +11,5 @@
 .crew-tools small{color:var(--muted,#9ba3b8);font-size:11px}
 .crew-wanted{display:flex;gap:4px;justify-content:center;margin:6px 0 10px}
 .crew-card .tiny{margin-top:6px;width:100%;justify-content:center}
+
+.private-mission-toggle{display:flex;align-items:center;gap:11px;margin:4px 0 14px;padding:12px;background:#101722;border:1px solid #69415f;border-radius:8px;cursor:pointer}.private-mission-toggle input{width:18px;height:18px;accent-color:var(--pink);flex:0 0 auto}.private-mission-toggle span{display:grid;gap:4px}.private-mission-toggle b{font-size:10px;letter-spacing:1px;color:#fff}.private-mission-toggle small{font-size:9px;line-height:1.4;color:#aeb9ca}
