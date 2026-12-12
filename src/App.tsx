@@ -60,7 +60,7 @@ export default function App() {
   const [assignedTo, setAssignedTo] = useState("everyone");
   const [privateMission, setPrivateMission] = useState(false);
   const [rewardXp, setRewardXp] = useState("250");
-  const [rewardMode, setRewardMode] = useState<"everyone"|"first"|"individual">("everyone");
+  const [rewardMode, setRewardMode] = useState<"everyone"|"first"|"individual"|"assignee">("everyone");
   const [xpByUser, setXpByUser] = useState<Record<string, number>>({});
   const [wantedByUser, setWantedByUser] = useState<Record<string, number>>({});
   const [dueAt, setDueAt] = useState("");
