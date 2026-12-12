@@ -116,7 +116,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
         return res.status(200).json({ mission: rows[0], awardedXp: 0 });
       }
-      const current = await sql`SELECT status FROM missions WHERE id = ${missionId} AND household_id = ${householdId}`;
+      const current = await sql`SELECT status FROM missions WHERE id = ${missionId} AND household_id = ${householdId}
+        AND (NOT is_private OR created_by = ${user.id} OR assigned_to = ${user.id})`;
       if (!current.length) return res.status(404).json({ error: "Mission not found." });
       if (current[0].status === "failed") return res.status(409).json({ error: "This mission has failed and can no longer be completed." });
       const result = await sql`
@@ -173,7 +174,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               ELSE m.status
             END,
             completed_at = CASE
-              WHEN m.reward_mode IN ('everyone','first') AND (
+              WHEN m.reward_mode IN ('everyone','first','assignee') AND (
                 EXISTS (SELECT 1 FROM inserted) OR EXISTS (SELECT 1 FROM xp_ledger l WHERE l.mission_id = m.id)
               ) THEN COALESCE(m.completed_at, now())
               WHEN m.reward_mode = 'individual' AND (
@@ -186,6 +187,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               ELSE m.completed_at
             END
           WHERE m.id = ${missionId} AND m.household_id = ${householdId}
+            AND EXISTS (SELECT 1 FROM locked)
           RETURNING m.id, m.status
         )
         SELECT updated.id, updated.status,
