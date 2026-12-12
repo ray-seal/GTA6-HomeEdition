@@ -53,8 +53,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await expireMissions(householdId);
       const [rows, totals, stars] = await Promise.all([
         sql`SELECT id, title, description, mission_type, assigned_to, location_name,
-          latitude, longitude, reward_xp, reward_mode, status, due_at, created_at, completed_at
+          latitude, longitude, reward_xp, reward_mode, is_private, status, due_at, created_at, completed_at
           FROM missions WHERE household_id = ${householdId}
+            AND (NOT is_private OR created_by = ${user.id} OR assigned_to = ${user.id})
           ORDER BY CASE WHEN status = 'failed' THEN 2 WHEN status = 'completed' THEN 1 ELSE 0 END, created_at DESC`,
         sql`SELECT user_id, COALESCE(SUM(xp), 0)::int AS xp
           FROM xp_ledger WHERE household_id = ${householdId} GROUP BY user_id`,
@@ -67,30 +68,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ missions: rows, xpByUser, wantedByUser });
     }
     if (req.method === "POST") {
-      const { householdId, title, description, assignedTo, latitude, longitude, locationName, dueAt, rewardXp, rewardMode } = req.body || {};
+      const { householdId, title, description, assignedTo, isPrivate, latitude, longitude, locationName, dueAt, rewardXp, rewardMode } = req.body || {};
       if (!householdId || !String(title || "").trim()) return res.status(400).json({ error: "A mission title is required." });
       await assertMember(String(householdId), user.id);
       const assigned = assignedTo && assignedTo !== "everyone" ? String(assignedTo) : null;
+      const privateMission = Boolean(isPrivate) && Boolean(assigned);
       if (assigned) await assertMember(String(householdId), assigned);
       const mode = ["everyone", "first", "individual", "assignee"].includes(rewardMode) ? rewardMode : "everyone";
       const location = { name: String(locationName || "Mission location") };
       const rows = await sql`
         INSERT INTO missions (household_id, title, description, mission_type, assigned_to, location,
-          latitude, longitude, location_name, reward_xp, reward_mode, status, due_at, created_by)
+          latitude, longitude, location_name, reward_xp, reward_mode, is_private, status, due_at, created_by)
         VALUES (${householdId}, ${String(title).trim().slice(0,100)}, ${String(description || "").slice(0,500)},
           'side_quest', ${assigned}, ${JSON.stringify(location)}::jsonb,
           ${Number.isFinite(Number(latitude)) ? Number(latitude) : null},
           ${Number.isFinite(Number(longitude)) ? Number(longitude) : null},
           ${String(locationName || "Pinned location").slice(0,120)},
-          ${Math.max(0, Math.min(5000, Number(rewardXp) || 250))}, ${mode}, 'available',
+          ${Math.max(0, Math.min(5000, Number(rewardXp) || 250))}, ${mode}, ${privateMission}, 'available',
           ${dueAt ? new Date(dueAt) : null}, ${user.id})
         RETURNING id, title, description, mission_type, assigned_to, location_name, latitude, longitude,
-          reward_xp, reward_mode, status, due_at, created_at, completed_at
+          reward_xp, reward_mode, is_private, status, due_at, created_at, completed_at
       `;
       await sql`INSERT INTO mission_notifications (mission_id, user_id)
         SELECT ${rows[0].id}, hm.user_id FROM household_members hm
-        WHERE hm.household_id = ${householdId} AND hm.user_id <> ${user.id}`;
-      const recipients = await sql`SELECT user_id FROM household_members WHERE household_id = ${householdId} AND user_id <> ${user.id}`;
+        WHERE hm.household_id = ${householdId} AND hm.user_id <> ${user.id}
+          AND (NOT ${privateMission} OR hm.user_id = ${assigned})`;
+      const recipients = await sql`SELECT user_id FROM household_members WHERE household_id = ${householdId} AND user_id <> ${user.id}
+        AND (NOT ${privateMission} OR user_id = ${assigned})`;
       await sendPush(String(householdId), recipients.map((r: any) => String(r.user_id)), "NEW CREW MISSION", String(title).trim().slice(0,100), "/");
       return res.status(201).json({ mission: rows[0] });
     }
@@ -101,9 +105,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await expireMissions(String(householdId));
       if (status !== "completed") {
         const rows = await sql`UPDATE missions SET status = ${status}, completed_at = NULL
-          WHERE id = ${missionId} AND household_id = ${householdId} AND status <> 'failed' RETURNING id, status`;
+          WHERE id = ${missionId} AND household_id = ${householdId} AND status <> 'failed'
+            AND (NOT is_private OR created_by = ${user.id} OR assigned_to = ${user.id}) RETURNING id, status`;
         if (!rows.length) {
-          const existing = await sql`SELECT status FROM missions WHERE id = ${missionId} AND household_id = ${householdId}`;
+          const existing = await sql`SELECT status FROM missions WHERE id = ${missionId} AND household_id = ${householdId}
+            AND (NOT is_private OR created_by = ${user.id} OR assigned_to = ${user.id})`;
           if (!existing.length) return res.status(404).json({ error: "Mission not found." });
           if (existing[0].status === "failed") return res.status(409).json({ error: "This mission has failed and can no longer be completed." });
           return res.status(409).json({ error: "Mission could not be updated." });
@@ -115,7 +121,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (current[0].status === "failed") return res.status(409).json({ error: "This mission has failed and can no longer be completed." });
       const result = await sql`
         WITH locked AS (
-          SELECT * FROM missions WHERE id = ${missionId} AND household_id = ${householdId} FOR UPDATE
+          SELECT * FROM missions WHERE id = ${missionId} AND household_id = ${householdId}
+            AND (NOT is_private OR created_by = ${user.id} OR assigned_to = ${user.id}) FOR UPDATE
         ),
         eligible AS (
           SELECT hm.user_id FROM household_members hm, locked m
