@@ -9,6 +9,17 @@
   "background_color": "#10131c",
   "theme_color": "#f04f91",
   "orientation": "any",
-  "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}],
-  "categories": ["games", "lifestyle", "productivity"]
+  "icons": [
+    {
+      "src": "/apple-touch-icon-v3.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "categories": [
+    "games",
+    "lifestyle",
+    "productivity"
+  ]
 }
