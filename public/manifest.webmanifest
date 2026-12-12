@@ -1,18 +1,14 @@
 {
-  "name": "Vice City Life",
-  "short_name": "Vice City",
+  "id": "/",
+  "name": "GTA6 Home Edition",
+  "short_name": "GTA6 Home",
+  "description": "A family-powered household RPG inspired by the world of GTA. Turn everyday chores into missions, earn XP, compete for rewards, issue wanted stars and complete challenges together. From household side quests to secret two-player missions, everyday life just got a lot more interesting.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#10131c",
-  "theme_color": "#10131c",
-  "description": "The household mission network.",
-  "icons": [
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
-  ]
+  "theme_color": "#f04f91",
+  "orientation": "any",
+  "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}],
+  "categories": ["games", "lifestyle", "productivity"]
 }
