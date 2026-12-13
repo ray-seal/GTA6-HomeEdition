@@ -107,10 +107,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (status !== "completed") {
         const rows = await sql`UPDATE missions SET status = ${status}, completed_at = NULL
           WHERE id = ${missionId} AND household_id = ${householdId} AND status <> 'failed'
-            AND (NOT is_private OR created_by = ${user.id} OR assigned_to = ${user.id}) RETURNING id, status`;
+            AND (NOT is_private OR created_by = ${user.id} OR ${user.id} = ANY(COALESCE(assigned_to_users, CASE WHEN assigned_to IS NULL THEN NULL ELSE ARRAY[assigned_to] END))) RETURNING id, status`;
         if (!rows.length) {
           const existing = await sql`SELECT status FROM missions WHERE id = ${missionId} AND household_id = ${householdId}
-            AND (NOT is_private OR created_by = ${user.id} OR assigned_to = ${user.id})`;
+            AND (NOT is_private OR created_by = ${user.id} OR ${user.id} = ANY(COALESCE(assigned_to_users, CASE WHEN assigned_to IS NULL THEN NULL ELSE ARRAY[assigned_to] END)))`;
           if (!existing.length) return res.status(404).json({ error: "Mission not found." });
           if (existing[0].status === "failed") return res.status(409).json({ error: "This mission has failed and can no longer be completed." });
           return res.status(409).json({ error: "Mission could not be updated." });
@@ -118,13 +118,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(200).json({ mission: rows[0], awardedXp: 0 });
       }
       const current = await sql`SELECT status FROM missions WHERE id = ${missionId} AND household_id = ${householdId}
-        AND (NOT is_private OR created_by = ${user.id} OR assigned_to = ${user.id})`;
+        AND (NOT is_private OR created_by = ${user.id} OR ${user.id} = ANY(COALESCE(assigned_to_users, CASE WHEN assigned_to IS NULL THEN NULL ELSE ARRAY[assigned_to] END)))`;
       if (!current.length) return res.status(404).json({ error: "Mission not found." });
       if (current[0].status === "failed") return res.status(409).json({ error: "This mission has failed and can no longer be completed." });
       const result = await sql`
         WITH locked AS (
           SELECT * FROM missions WHERE id = ${missionId} AND household_id = ${householdId}
-            AND (NOT is_private OR created_by = ${user.id} OR assigned_to = ${user.id}) FOR UPDATE
+            AND (NOT is_private OR created_by = ${user.id} OR ${user.id} = ANY(COALESCE(assigned_to_users, CASE WHEN assigned_to IS NULL THEN NULL ELSE ARRAY[assigned_to] END))) FOR UPDATE
         ),
         eligible AS (
           SELECT hm.user_id FROM household_members hm, locked m
@@ -132,7 +132,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             AND (COALESCE(cardinality(m.assigned_to_users), 0) = 0 AND (m.assigned_to IS NULL OR m.assigned_to = hm.user_id) OR hm.user_id = ANY(m.assigned_to_users))
             AND (m.reward_mode <> 'individual' OR hm.user_id = ${user.id})
             AND (m.reward_mode <> 'first' OR hm.user_id = COALESCE(m.assigned_to, ${user.id}))
-            AND (m.reward_mode <> 'assignee' OR hm.user_id = COALESCE(m.assigned_to, ${user.id}))
+            AND (m.reward_mode <> 'assignee' OR hm.user_id = ANY(COALESCE(m.assigned_to_users, ARRAY[COALESCE(m.assigned_to, ${user.id})])))
             AND (m.reward_mode <> 'first' OR m.status <> 'completed')
         ),
         inserted AS (
@@ -183,7 +183,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 + (SELECT COUNT(*) FROM inserted)
               ) >= (
                 SELECT COUNT(*) FROM household_members hm WHERE hm.household_id = m.household_id
-                  AND (m.assigned_to IS NULL OR hm.user_id = m.assigned_to)
+                  AND (COALESCE(cardinality(m.assigned_to_users), 0) = 0 AND (m.assigned_to IS NULL OR hm.user_id = m.assigned_to) OR hm.user_id = ANY(m.assigned_to_users))
               ) THEN COALESCE(m.completed_at, now())
               ELSE m.completed_at
             END
