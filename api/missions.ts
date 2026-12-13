@@ -11,14 +11,14 @@ async function expireMissions(householdId: string) {
         AND status IN ('available', 'active')
         AND due_at IS NOT NULL
         AND due_at <= now()
-      RETURNING id, household_id, assigned_to, title, due_at
+      RETURNING id, household_id, assigned_to, assigned_to_users, title, due_at
     ),
     candidates AS (
       SELECT e.id AS mission_id, e.household_id, hm.user_id,
         'Timed out: ' || e.title AS reason, e.due_at
       FROM expired e
       JOIN household_members hm ON hm.household_id = e.household_id
-        AND (e.assigned_to IS NULL OR hm.user_id = e.assigned_to)
+        AND (COALESCE(cardinality(e.assigned_to_users), 0) = 0 AND (e.assigned_to IS NULL OR hm.user_id = e.assigned_to) OR hm.user_id = ANY(e.assigned_to_users))
     ),
     ranked AS (
       SELECT c.*,
@@ -52,10 +52,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await assertMember(householdId, user.id);
       await expireMissions(householdId);
       const [rows, totals, stars] = await Promise.all([
-        sql`SELECT id, title, description, mission_type, assigned_to, location_name,
+        sql`SELECT id, title, description, mission_type, assigned_to, assigned_to_users, location_name,
           latitude, longitude, reward_xp, reward_mode, is_private, status, due_at, created_at, completed_at
           FROM missions WHERE household_id = ${householdId}
-            AND (NOT is_private OR created_by = ${user.id} OR assigned_to = ${user.id})
+            AND (NOT is_private OR created_by = ${user.id} OR ${user.id} = ANY(COALESCE(assigned_to_users, CASE WHEN assigned_to IS NULL THEN NULL ELSE ARRAY[assigned_to] END)))
           ORDER BY CASE WHEN status = 'failed' THEN 2 WHEN status = 'completed' THEN 1 ELSE 0 END, created_at DESC`,
         sql`SELECT user_id, COALESCE(SUM(xp), 0)::int AS xp
           FROM xp_ledger WHERE household_id = ${householdId} GROUP BY user_id`,
@@ -71,30 +71,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const { householdId, title, description, assignedTo, isPrivate, latitude, longitude, locationName, dueAt, rewardXp, rewardMode } = req.body || {};
       if (!householdId || !String(title || "").trim()) return res.status(400).json({ error: "A mission title is required." });
       await assertMember(String(householdId), user.id);
-      const assigned = assignedTo && assignedTo !== "everyone" ? String(assignedTo) : null;
-      const privateMission = Boolean(isPrivate) && Boolean(assigned);
-      if (assigned) await assertMember(String(householdId), assigned);
+      const assignedUsers: string[] = Array.isArray(assignedTo) ? [...new Set(assignedTo.map((id: unknown) => String(id)).filter(Boolean))] : assignedTo && assignedTo !== "everyone" ? [String(assignedTo)] : [];
+      for (const memberId of assignedUsers) await assertMember(String(householdId), memberId);
+      const assigned = assignedUsers[0] || null;
+      const privateMission = Boolean(isPrivate) && assignedUsers.length > 0;
       const mode = ["everyone", "first", "individual", "assignee"].includes(rewardMode) ? rewardMode : "everyone";
       const location = { name: String(locationName || "Mission location") };
       const rows = await sql`
-        INSERT INTO missions (household_id, title, description, mission_type, assigned_to, location,
+        INSERT INTO missions (household_id, title, description, mission_type, assigned_to, assigned_to_users, location,
           latitude, longitude, location_name, reward_xp, reward_mode, is_private, status, due_at, created_by)
         VALUES (${householdId}, ${String(title).trim().slice(0,100)}, ${String(description || "").slice(0,500)},
-          'side_quest', ${assigned}, ${JSON.stringify(location)}::jsonb,
+          'side_quest', ${assigned}, ${assignedUsers.length ? assignedUsers : null}, ${JSON.stringify(location)}::jsonb,
           ${Number.isFinite(Number(latitude)) ? Number(latitude) : null},
           ${Number.isFinite(Number(longitude)) ? Number(longitude) : null},
           ${String(locationName || "Pinned location").slice(0,120)},
           ${Math.max(0, Math.min(5000, Number(rewardXp) || 250))}, ${mode}, ${privateMission}, 'available',
           ${dueAt ? new Date(dueAt) : null}, ${user.id})
-        RETURNING id, title, description, mission_type, assigned_to, location_name, latitude, longitude,
+        RETURNING id, title, description, mission_type, assigned_to, assigned_to_users, location_name, latitude, longitude,
           reward_xp, reward_mode, is_private, status, due_at, created_at, completed_at
       `;
       await sql`INSERT INTO mission_notifications (mission_id, user_id)
         SELECT ${rows[0].id}, hm.user_id FROM household_members hm
         WHERE hm.household_id = ${householdId} AND hm.user_id <> ${user.id}
-          AND (NOT ${privateMission} OR hm.user_id = ${assigned})`;
+          AND (NOT ${privateMission} OR hm.user_id = ANY(${assignedUsers}))`;
       const recipients = await sql`SELECT user_id FROM household_members WHERE household_id = ${householdId} AND user_id <> ${user.id}
-        AND (NOT ${privateMission} OR user_id = ${assigned})`;
+        AND (NOT ${privateMission} OR user_id = ANY(${assignedUsers}))`;
       await sendPush(String(householdId), recipients.map((r: any) => String(r.user_id)), "NEW CREW MISSION", String(title).trim().slice(0,100), "/");
       return res.status(201).json({ mission: rows[0] });
     }
@@ -128,7 +129,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         eligible AS (
           SELECT hm.user_id FROM household_members hm, locked m
           WHERE hm.household_id = m.household_id
-            AND (m.assigned_to IS NULL OR m.assigned_to = hm.user_id)
+            AND (COALESCE(cardinality(m.assigned_to_users), 0) = 0 AND (m.assigned_to IS NULL OR m.assigned_to = hm.user_id) OR hm.user_id = ANY(m.assigned_to_users))
             AND (m.reward_mode <> 'individual' OR hm.user_id = ${user.id})
             AND (m.reward_mode <> 'first' OR hm.user_id = COALESCE(m.assigned_to, ${user.id}))
             AND (m.reward_mode <> 'assignee' OR hm.user_id = COALESCE(m.assigned_to, ${user.id}))
@@ -169,7 +170,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 + (SELECT COUNT(*) FROM inserted)
               ) >= (
                 SELECT COUNT(*) FROM household_members hm WHERE hm.household_id = m.household_id
-                  AND (m.assigned_to IS NULL OR hm.user_id = m.assigned_to)
+                  AND (COALESCE(cardinality(m.assigned_to_users), 0) = 0 AND (m.assigned_to IS NULL OR hm.user_id = m.assigned_to) OR hm.user_id = ANY(m.assigned_to_users))
               ) THEN 'completed'
               ELSE m.status
             END,
