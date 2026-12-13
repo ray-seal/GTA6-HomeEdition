@@ -13,3 +13,16 @@
 .crew-card .tiny{margin-top:6px;width:100%;justify-content:center}
 
 .private-mission-toggle{display:flex;align-items:center;gap:11px;margin:4px 0 14px;padding:12px;background:#101722;border:1px solid #69415f;border-radius:8px;cursor:pointer}.private-mission-toggle input{width:18px;height:18px;accent-color:var(--pink);flex:0 0 auto}.private-mission-toggle span{display:grid;gap:4px}.private-mission-toggle b{font-size:10px;letter-spacing:1px;color:#fff}.private-mission-toggle small{font-size:9px;line-height:1.4;color:#aeb9ca}
+
+.assignee-field{display:grid;gap:6px;margin:13px 0;min-width:0}
+.field-caption{color:#aeb9ca;font-size:9px;letter-spacing:1px;font-weight:800}
+.assignee-picker{border:1px solid #354158;background:#0e1520;color:#fff}
+.assignee-picker[open]{border-color:var(--pink)}
+.assignee-picker summary{list-style:none;cursor:pointer;padding:11px 12px;font-size:12px;letter-spacing:.5px;display:flex;align-items:center;justify-content:space-between}
+.assignee-picker summary::-webkit-details-marker{display:none}
+.assignee-picker summary:after{content:"＋";color:var(--cyan);font-size:16px}
+.assignee-picker[open] summary:after{content:"−"}
+.assignee-options{padding:10px 12px;border-top:1px solid var(--line)}
+.assignee-options p{font-size:10px;line-height:1.4;margin:0 0 8px}
+.assignee-option{display:flex!important;align-items:center;gap:9px!important;margin:0!important;padding:9px 0;border-top:1px solid #202a3a;color:#f4f0f6!important;font-size:11px!important;letter-spacing:.3px!important;cursor:pointer}
+.assignee-option input{width:17px!important;height:17px;accent-color:var(--pink);padding:0!important;flex:0 0 auto}
